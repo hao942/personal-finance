@@ -85,6 +85,7 @@ export function initAuthSyncModule({ showToast, onWorkspaceHydrated }) {
   let syncTimer = null;
   let previewReadOnly = false;
   let isSyncing = false;
+  let lastSyncError = '';
 
   function showRbacError(msg) {
     if (!rbacErrorEl) return;
@@ -261,8 +262,13 @@ export function initAuthSyncModule({ showToast, onWorkspaceHydrated }) {
 
     if (accessibleWorkspaces.length === 0) {
       workspaceSelectEl.innerHTML = '<option value="">尚未加入或建立任何財務空間</option>';
-      workspaceMetaEl.textContent = '請點擊「建立我的雲端空間」上傳目前資料，或請擁有者將您的 Email 加入授權名單。';
-      setSyncStatus('尚未連結空間', 'warning');
+      if (lastSyncError) {
+        workspaceMetaEl.textContent = `連線錯誤：${lastSyncError}（請確認 Firebase Console 已發布最新 firestore.rules 後按 F5 重整）`;
+        setSyncStatus('連線失敗（請檢查 Rules）', 'error');
+      } else {
+        workspaceMetaEl.textContent = '請點擊「建立／覆蓋我的空間」上傳目前資料，或請擁有者將您的 Email 加入授權名單。';
+        setSyncStatus('尚未連結空間', 'warning');
+      }
       return;
     }
 
@@ -491,6 +497,7 @@ export function initAuthSyncModule({ showToast, onWorkspaceHydrated }) {
         }
         const docData = snap.data();
         activeWorkspaceDoc = { id: snap.id, ...docData };
+        lastSyncError = '';
 
         // 同步更新清單中該空間的權限與角色
         const email = normalizeEmail(currentUser.email);
@@ -541,10 +548,14 @@ export function initAuthSyncModule({ showToast, onWorkspaceHydrated }) {
       },
       (err) => {
         console.error('監聽 Firestore 空間失敗：', err);
+        lastSyncError =
+          err?.code === 'permission-denied'
+            ? 'Firestore 拒絕讀取（permission-denied）'
+            : err?.message || '監聽空間失敗';
         setSyncStatus('連線失敗或無權存取', 'error');
         showToast(
           err?.code === 'permission-denied'
-            ? '您沒有此財務空間的存取權限'
+            ? '您沒有此財務空間的存取權限，請確認 Firestore Rules 已發布'
             : `雲端監聽失敗：${err.message}`,
           'warning'
         );
@@ -593,18 +604,26 @@ export function initAuthSyncModule({ showToast, onWorkspaceHydrated }) {
     if (!fb || !currentUser) return;
     const email = normalizeEmail(currentUser.email);
     const colRef = fb.collection(fb.db, FIRESTORE_COLLECTION);
+    lastSyncError = '';
     setSyncStatus('載入雲端空間清單...', 'syncing');
 
     try {
-      const [ownedSnap, writerSnap, readerSnap] = await Promise.all([
-        fb.getDocs(fb.query(colRef, fb.where('ownerUid', '==', currentUser.uid))),
-        fb.getDocs(fb.query(colRef, fb.where('writers', 'array-contains', email))),
-        fb.getDocs(fb.query(colRef, fb.where('readers', 'array-contains', email))),
-      ]);
+      // 同時相容 ownerUid 與 ownerEmail 兩種 Firestore Rules，單一查詢被拒不影響其餘合法查詢
+      const querySpecs = [
+        { role: 'owner', promise: fb.getDocs(fb.query(colRef, fb.where('ownerUid', '==', currentUser.uid))) },
+        { role: 'owner', promise: fb.getDocs(fb.query(colRef, fb.where('ownerEmail', '==', email))) },
+        { role: 'writer', promise: fb.getDocs(fb.query(colRef, fb.where('writers', 'array-contains', email))) },
+        { role: 'reader', promise: fb.getDocs(fb.query(colRef, fb.where('readers', 'array-contains', email))) },
+      ];
 
+      const settled = await Promise.allSettled(querySpecs.map((q) => q.promise));
       const merged = new Map();
+      let successCount = 0;
+      let firstError = null;
+
       const upsert = (docSnap, role) => {
         const d = docSnap.data();
+        if (!d) return;
         const existing = merged.get(docSnap.id);
         const priority = { owner: 3, writer: 2, reader: 1 };
         if (!existing || priority[role] > priority[existing.role]) {
@@ -620,9 +639,31 @@ export function initAuthSyncModule({ showToast, onWorkspaceHydrated }) {
         }
       };
 
-      ownedSnap.forEach((s) => upsert(s, 'owner'));
-      writerSnap.forEach((s) => upsert(s, 'writer'));
-      readerSnap.forEach((s) => upsert(s, 'reader'));
+      settled.forEach((res, idx) => {
+        if (res.status === 'fulfilled') {
+          successCount += 1;
+          res.value.forEach((snap) => upsert(snap, querySpecs[idx].role));
+        } else if (!firstError) {
+          firstError = res.reason;
+        }
+      });
+
+      // 若集合查詢全部被規則拒絕，再嘗試直接讀取個人固定文件 ws_{uid}
+      if (successCount === 0) {
+        try {
+          const directSnap = await fb.getDoc(fb.doc(fb.db, FIRESTORE_COLLECTION, `ws_${currentUser.uid}`));
+          if (directSnap.exists()) {
+            upsert(directSnap, 'owner');
+            successCount += 1;
+          }
+        } catch (directErr) {
+          if (!firstError) firstError = directErr;
+        }
+      }
+
+      if (successCount === 0 && firstError) {
+        throw firstError;
+      }
 
       accessibleWorkspaces = Array.from(merged.values());
 
@@ -648,8 +689,11 @@ export function initAuthSyncModule({ showToast, onWorkspaceHydrated }) {
       }
     } catch (err) {
       console.error('查詢雲端空間失敗：', err);
-      setSyncStatus('載入空間失敗（請檢查 Firestore Rules）', 'error');
-      showToast(`查詢雲端財務空間失敗：${err.message}`, 'warning');
+      lastSyncError =
+        err?.code === 'permission-denied'
+          ? 'Missing or insufficient permissions（Firestore 安全規則拒絕存取）'
+          : err?.message || '查詢失敗';
+      showToast(`查詢雲端財務空間失敗：${lastSyncError}`, 'warning');
       renderAllCloudUI();
     }
   }
@@ -684,6 +728,7 @@ export function initAuthSyncModule({ showToast, onWorkspaceHydrated }) {
         onAuthStateChanged: authMod.onAuthStateChanged,
         collection: fsMod.collection,
         doc: fsMod.doc,
+        getDoc: fsMod.getDoc,
         getDocs: fsMod.getDocs,
         setDoc: fsMod.setDoc,
         updateDoc: fsMod.updateDoc,
@@ -764,14 +809,21 @@ export function initAuthSyncModule({ showToast, onWorkspaceHydrated }) {
   btnCreateWorkspace?.addEventListener('click', async () => {
     if (!fb || !currentUser) return;
     try {
+      lastSyncError = '';
+      setSyncStatus('建立雲端空間中...', 'syncing');
       const wsId = await createPersonalWorkspace();
       if (wsId) {
-        showToast('已建立／更新您的個人雲端空間', 'success');
-        await loadAccessibleWorkspaces();
+        showToast('已建立／更新您的個人雲端空間，正在連線同步', 'success');
+        attachWorkspace(wsId);
       }
     } catch (err) {
       console.error('建立空間失敗：', err);
-      showToast(`建立空間失敗：${err.message}`, 'warning');
+      lastSyncError =
+        err?.code === 'permission-denied'
+          ? 'Missing or insufficient permissions（請先至 Firebase Console 發布最新 firestore.rules）'
+          : err?.message || '建立失敗';
+      showToast(`建立空間失敗：${lastSyncError}`, 'warning');
+      renderAllCloudUI();
     }
   });
 
