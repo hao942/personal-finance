@@ -1,18 +1,17 @@
-// Firebase 設定檔（獨立於主程式，與旅遊分帳系統共用專案但獨立使用 finance_workspaces 集合）
-// 請將下方佔位字串替換為您的 Firebase Console → 專案設定 → 網路應用程式（Web App）公開設定值
-// 注意：不可在此寫入任何私密伺服器金鑰或密碼
+// Firebase 設定檔（與旅遊分帳系統共用 Firebase 專案，但獨立使用 finance_workspaces 集合）
+// 此處僅包含 Firebase Web App 前端公開識別設定，安全邊界由 Firestore Security Rules 與授權網域控管
 
 export const FIRESTORE_COLLECTION = 'finance_workspaces';
 
 export const DEFAULT_AUTHORIZED_EMAIL = 'willy117@gmail.com';
 
 export const FIREBASE_CONFIG = {
-  apiKey: 'YOUR_FIREBASE_API_KEY',
-  authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
-  projectId: 'YOUR_PROJECT_ID',
-  storageBucket: 'YOUR_PROJECT_ID.firebasestorage.app',
-  messagingSenderId: 'YOUR_MESSAGING_SENDER_ID',
-  appId: 'YOUR_FIREBASE_APP_ID',
+  apiKey: 'AIzaSyBtMDKLe8YaJtC-LPXduiLsJeR9u72LAaI',
+  authDomain: 'project-5884590347146800734.firebaseapp.com',
+  projectId: 'project-5884590347146800734',
+  storageBucket: 'project-5884590347146800734.firebasestorage.app',
+  messagingSenderId: '302583277601',
+  appId: '1:302583277601:web:1b5b4cc180188d1c61db60',
 };
 
 export function isFirebaseConfigured() {
