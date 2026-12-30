@@ -1,0 +1,1116 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>個人金融與資產管理系統</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+  <link rel="stylesheet" href="./css/print.css" media="print" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 頂部導覽列 -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">PF</div>
+          <div class="brand-text">
+            <h1>個人金融與資產管理系統</h1>
+            <p class="brand-subtitle">Personal Finance &amp; Asset Dashboard</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <span id="role-status-badge" class="role-badge role-local">本機模式（可讀寫）</span>
+          <button
+            type="button"
+            id="btn-privacy-toggle"
+            class="btn btn-ghost btn-sm"
+            aria-pressed="false"
+            title="一鍵隱藏所有敏感金額為 ****"
+          >
+            隱藏金額
+          </button>
+          <button
+            type="button"
+            id="btn-print-report"
+            class="btn btn-ghost btn-sm"
+            title="開啟友善列印月報表"
+          >
+            列印月報表
+          </button>
+          <button type="button" id="btn-topbar-auth" class="btn btn-ghost btn-sm">
+            Google 登入
+          </button>
+          <button type="button" id="btn-load-sample" class="btn btn-primary btn-sm">
+            一鍵載入標準測試資料
+          </button>
+          <button type="button" id="btn-clear-data" class="btn btn-ghost btn-sm">
+            清空資料
+          </button>
+        </div>
+      </div>
+
+      <!-- 模組導覽分頁 -->
+      <nav class="nav-tabs" aria-label="功能模組導覽">
+        <div class="nav-tabs-inner">
+          <button type="button" class="nav-tab is-active" data-tab="cashflow" aria-selected="true">
+            收支記錄與月度預算
+          </button>
+          <button type="button" class="nav-tab" data-tab="investments" aria-selected="false">
+            股票、外幣與圖表
+          </button>
+          <button type="button" class="nav-tab" data-tab="overview" aria-selected="false">
+            分期試算與資產總覽
+          </button>
+          <button type="button" class="nav-tab" data-tab="cloud" aria-selected="false">
+            雲端同步與權限管理
+          </button>
+        </div>
+      </nav>
+    </header>
+
+    <!-- 全站唯讀警示橫幅（唯讀登入或唯讀預覽時顯示） -->
+    <div id="readonly-banner" class="readonly-banner hidden" role="status" aria-live="polite">
+      <div class="readonly-banner-inner">
+        <span id="readonly-banner-text">唯讀模式（僅可檢視）— 所有新增、編輯與刪除操作已鎖定。</span>
+        <button type="button" id="btn-exit-readonly-banner" class="btn btn-sm btn-outline hidden">
+          退出唯讀預覽
+        </button>
+      </div>
+    </div>
+
+    <!-- 主內容區 -->
+    <main class="main-content">
+      <!-- 分頁 1：收支記錄與月度預算（第 1 步核心功能） -->
+      <section id="panel-cashflow" class="tab-panel is-active" aria-labelledby="tab-cashflow-title">
+        <div class="section-header">
+          <div>
+            <h2 id="tab-cashflow-title">收支總覽與月度預算</h2>
+            <p class="section-desc">即時追蹤日常收入、分類支出、現金結餘與月度預算使用警戒狀態。</p>
+          </div>
+          <div class="period-filter">
+            <label for="filter-month">統計月份</label>
+            <select id="filter-month" class="form-control form-control-sm">
+              <option value="all">全部期間</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- KPI 統計卡片 -->
+        <div class="kpi-grid" aria-live="polite">
+          <article class="kpi-card kpi-income">
+            <div class="kpi-header">
+              <span class="kpi-label">本期總收入</span>
+              <span class="kpi-badge badge-income">IN</span>
+            </div>
+            <div id="kpi-total-income" class="kpi-value tabular-nums">NT$ 0</div>
+            <div id="kpi-income-meta" class="kpi-meta">共 0 筆收入紀錄</div>
+          </article>
+
+          <article class="kpi-card kpi-expense">
+            <div class="kpi-header">
+              <span class="kpi-label">本期總支出</span>
+              <span class="kpi-badge badge-expense">OUT</span>
+            </div>
+            <div id="kpi-total-expense" class="kpi-value tabular-nums">NT$ 0</div>
+            <div id="kpi-expense-meta" class="kpi-meta">共 0 筆支出紀錄</div>
+          </article>
+
+          <article class="kpi-card kpi-balance">
+            <div class="kpi-header">
+              <span class="kpi-label">現金結餘</span>
+              <span class="kpi-badge badge-balance">NET</span>
+            </div>
+            <div id="kpi-cash-balance" class="kpi-value tabular-nums">NT$ 0</div>
+            <div id="kpi-balance-meta" class="kpi-meta">儲蓄率 0.0%</div>
+          </article>
+        </div>
+
+        <!-- 主工作區：左（新增/編輯收支 + 月度預算） / 右（收支明細表） -->
+        <div class="dashboard-grid">
+          <div class="left-column">
+            <!-- 新增／編輯收支表單 -->
+            <section class="card" aria-labelledby="tx-form-title">
+              <div class="card-header">
+                <h3 id="tx-form-title">新增收支紀錄</h3>
+                <button type="button" id="btn-cancel-edit" class="btn btn-text hidden">取消編輯</button>
+              </div>
+              <form id="transaction-form" class="form-stack" novalidate>
+                <input type="hidden" id="tx-id" value="" />
+
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="tx-date">日期 <span class="required">*</span></label>
+                    <input type="date" id="tx-date" class="form-control" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="tx-type">類別 <span class="required">*</span></label>
+                    <select id="tx-type" class="form-control" required>
+                      <option value="expense">支出</option>
+                      <option value="income">收入</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="tx-category">分類 <span class="required">*</span></label>
+                    <select id="tx-category" class="form-control" required></select>
+                  </div>
+                  <div class="form-group">
+                    <label for="tx-amount">金額（TWD） <span class="required">*</span></label>
+                    <input
+                      type="number"
+                      id="tx-amount"
+                      class="form-control tabular-nums"
+                      placeholder="請輸入大於 0 的金額"
+                      min="1"
+                      step="1"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label for="tx-title">項目名稱 <span class="required">*</span></label>
+                  <input
+                    type="text"
+                    id="tx-title"
+                    class="form-control"
+                    placeholder="例如：薪資、聚餐、房租"
+                    maxlength="60"
+                    required
+                  />
+                </div>
+
+                <p id="tx-form-error" class="form-error hidden" role="alert"></p>
+
+                <div class="form-actions">
+                  <button type="submit" id="btn-submit-tx" class="btn btn-primary btn-full">
+                    新增紀錄
+                  </button>
+                </div>
+              </form>
+            </section>
+
+            <!-- 月度預算設定與超支警戒條 -->
+            <section class="card" aria-labelledby="budget-section-title">
+              <div class="card-header">
+                <div>
+                  <h3 id="budget-section-title">月度預算與警戒進度條</h3>
+                  <p class="card-subtitle">80% 以上黃燈提醒、超過 100% 紅燈警示</p>
+                </div>
+              </div>
+
+              <form id="budget-form" class="budget-editor" novalidate>
+                <div class="form-row-budget">
+                  <div class="form-group">
+                    <label for="budget-target">預算項目</label>
+                    <select id="budget-target" class="form-control form-control-sm"></select>
+                  </div>
+                  <div class="form-group">
+                    <label for="budget-limit">上限（TWD）</label>
+                    <input
+                      type="number"
+                      id="budget-limit"
+                      class="form-control form-control-sm tabular-nums"
+                      placeholder="金額 > 0"
+                      min="1"
+                      step="100"
+                      required
+                    />
+                  </div>
+                  <button type="submit" class="btn btn-secondary btn-sm budget-submit-btn">儲存預算</button>
+                </div>
+                <p id="budget-form-error" class="form-error hidden" role="alert"></p>
+              </form>
+
+              <div id="budget-list" class="budget-list" aria-live="polite"></div>
+            </section>
+          </div>
+
+          <!-- 收支明細列表 -->
+          <div class="right-column">
+            <section class="card card-table" aria-labelledby="tx-list-title">
+              <div class="card-header card-header-wrap">
+                <div>
+                  <h3 id="tx-list-title">收支明細</h3>
+                  <p id="tx-list-count" class="card-subtitle">顯示 0 筆紀錄</p>
+                </div>
+
+                <div class="table-filters">
+                  <select id="filter-type" class="form-control form-control-sm" aria-label="篩選收支類別">
+                    <option value="all">全部類別</option>
+                    <option value="income">僅看收入</option>
+                    <option value="expense">僅看支出</option>
+                  </select>
+                  <select id="filter-category" class="form-control form-control-sm" aria-label="篩選分類">
+                    <option value="all">全部分類</option>
+                  </select>
+                  <input
+                    type="search"
+                    id="filter-keyword"
+                    class="form-control form-control-sm"
+                    placeholder="搜尋項目名稱..."
+                    aria-label="搜尋項目名稱"
+                  />
+                </div>
+              </div>
+
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>日期</th>
+                      <th>類別</th>
+                      <th>分類</th>
+                      <th>項目名稱</th>
+                      <th class="text-right">金額（TWD）</th>
+                      <th class="text-right">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="transaction-tbody"></tbody>
+                </table>
+              </div>
+
+              <div id="tx-empty-state" class="empty-state hidden">
+                <p class="empty-title">目前尚無符合條件的收支紀錄</p>
+                <p class="empty-desc">請從左側表單新增收支，或點擊右上方「一鍵載入標準測試資料」。</p>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- 分頁 2：股票、外幣與圖表（第 2 步核心功能） -->
+      <section id="panel-investments" class="tab-panel" aria-labelledby="tab-investments-title">
+        <div class="section-header">
+          <div>
+            <h2 id="tab-investments-title">股票部位、外幣換算與報表圖表</h2>
+            <p class="section-desc">
+              紀錄台美股分批買入成本與外幣持有市值，支援免金鑰即時匯率 API 與手動修改備援（僅供數值紀錄與損益試算）。
+            </p>
+          </div>
+        </div>
+
+        <!-- 第 2 步 KPI 統計卡片 -->
+        <div class="kpi-grid kpi-grid-4" aria-live="polite">
+          <article class="kpi-card kpi-tw">
+            <div class="kpi-header">
+              <span class="kpi-label">台股總市值</span>
+              <span class="kpi-badge badge-tw">TW</span>
+            </div>
+            <div id="kpi-tw-stock-value" class="kpi-value tabular-nums">NT$ 0</div>
+            <div id="kpi-tw-stock-pnl" class="kpi-meta tabular-nums">未實現損益 NT$ 0（0.00%）</div>
+          </article>
+
+          <article class="kpi-card kpi-us">
+            <div class="kpi-header">
+              <span class="kpi-label">美股總市值（換算 TWD）</span>
+              <span class="kpi-badge badge-us">US</span>
+            </div>
+            <div id="kpi-us-stock-value" class="kpi-value tabular-nums">NT$ 0</div>
+            <div id="kpi-us-stock-pnl" class="kpi-meta tabular-nums">原幣 USD 0.00</div>
+          </article>
+
+          <article class="kpi-card kpi-fx">
+            <div class="kpi-header">
+              <span class="kpi-label">外幣總市值（換算 TWD）</span>
+              <span class="kpi-badge badge-fx">FX</span>
+            </div>
+            <div id="kpi-fx-total-value" class="kpi-value tabular-nums">NT$ 0</div>
+            <div id="kpi-fx-total-meta" class="kpi-meta">持有 0 種外幣</div>
+          </article>
+
+          <article class="kpi-card kpi-balance">
+            <div class="kpi-header">
+              <span class="kpi-label">股票與外幣資產合計</span>
+              <span class="kpi-badge badge-balance">TOTAL</span>
+            </div>
+            <div id="kpi-invest-total-value" class="kpi-value tabular-nums">NT$ 0</div>
+            <div id="kpi-invest-total-pnl" class="kpi-meta tabular-nums">持股總損益 NT$ 0（0.00%）</div>
+          </article>
+        </div>
+
+        <!-- 區塊 A：Chart.js 報表與圖表 -->
+        <section class="section-block" aria-labelledby="charts-block-title">
+          <div class="block-heading">
+            <h3 id="charts-block-title">收支與資產配置圖表（Chart.js）</h3>
+            <span class="block-hint">收支、持股現價或匯率變動時自動重繪</span>
+          </div>
+
+          <div class="charts-grid">
+            <article class="card chart-card">
+              <div class="card-header">
+                <div>
+                  <h4>支出分類佔比</h4>
+                  <p class="card-subtitle">依消費分類彙總（圓圈圖）</p>
+                </div>
+              </div>
+              <div class="chart-body">
+                <canvas id="chart-expense-categories" aria-label="支出分類佔比圓圈圖"></canvas>
+                <div id="chart-expense-empty" class="chart-empty hidden"></div>
+              </div>
+            </article>
+
+            <article class="card chart-card">
+              <div class="card-header">
+                <div>
+                  <h4>收支對比</h4>
+                  <p class="card-subtitle">各月收入與支出比較（長條圖）</p>
+                </div>
+              </div>
+              <div class="chart-body">
+                <canvas id="chart-cashflow-comparison" aria-label="收支對比長條圖"></canvas>
+                <div id="chart-cashflow-empty" class="chart-empty hidden"></div>
+              </div>
+            </article>
+
+            <article class="card chart-card">
+              <div class="card-header">
+                <div>
+                  <h4>資產配置佔比</h4>
+                  <p class="card-subtitle">現金／台股／美股／外幣（圓餅圖）</p>
+                </div>
+              </div>
+              <div class="chart-body">
+                <canvas id="chart-asset-allocation" aria-label="資產配置佔比圓餅圖"></canvas>
+                <div id="chart-asset-empty" class="chart-empty hidden"></div>
+              </div>
+              <p id="chart-asset-note" class="chart-footnote hidden"></p>
+            </article>
+          </div>
+        </section>
+
+        <!-- 區塊 B：股票分批買入成本與未實現損益 -->
+        <section class="section-block" aria-labelledby="stocks-block-title">
+          <div class="block-heading">
+            <h3 id="stocks-block-title">股票部位（分批買入加權成本與損益）</h3>
+            <span class="block-hint">同市場同代號將自動合併計算加權平均成本</span>
+          </div>
+
+          <div class="dashboard-grid dashboard-grid-invest">
+            <!-- 新增股票買入批次表單 -->
+            <section class="card" aria-labelledby="stock-form-title">
+              <div class="card-header">
+                <div>
+                  <h4 id="stock-form-title">新增持股買入紀錄</h4>
+                  <p class="card-subtitle">輸入既有代號即可記錄同標的之新一批次</p>
+                </div>
+              </div>
+
+              <form id="stock-lot-form" class="form-stack" novalidate>
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="lot-market">市場 <span class="required">*</span></label>
+                    <select id="lot-market" class="form-control">
+                      <option value="TW">台股（TWD）</option>
+                      <option value="US">美股（USD）</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="lot-date">買入日期 <span class="required">*</span></label>
+                    <input type="date" id="lot-date" class="form-control" required />
+                  </div>
+                </div>
+
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="lot-symbol">股票代號 <span class="required">*</span></label>
+                    <input
+                      type="text"
+                      id="lot-symbol"
+                      class="form-control"
+                      placeholder="例如：2330、0050、MU"
+                      maxlength="16"
+                      required
+                    />
+                  </div>
+                  <div class="form-group">
+                    <label for="lot-name">股票名稱 <span class="required">*</span></label>
+                    <input
+                      type="text"
+                      id="lot-name"
+                      class="form-control"
+                      placeholder="例如：台積電、美光"
+                      maxlength="40"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="lot-shares">買入股數 <span class="required">*</span></label>
+                    <input
+                      type="number"
+                      id="lot-shares"
+                      class="form-control tabular-nums"
+                      placeholder="須大於 0"
+                      min="0.0001"
+                      step="any"
+                      required
+                    />
+                  </div>
+                  <div class="form-group">
+                    <label for="lot-price" id="lot-price-label">買入單價（TWD） <span class="required">*</span></label>
+                    <input
+                      type="number"
+                      id="lot-price"
+                      class="form-control tabular-nums"
+                      placeholder="須大於 0"
+                      min="0.0001"
+                      step="any"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <p id="stock-form-error" class="form-error hidden" role="alert"></p>
+
+                <button type="submit" class="btn btn-primary btn-full">新增買入批次</button>
+              </form>
+            </section>
+
+            <!-- 持股彙總與現價損益表 -->
+            <section class="card card-table" aria-labelledby="stock-table-title">
+              <div class="card-header">
+                <div>
+                  <h4 id="stock-table-title">持股總覽與未實現損益</h4>
+                  <p id="stock-count-label" class="card-subtitle">共 0 檔標的</p>
+                </div>
+              </div>
+
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>標的</th>
+                      <th class="text-right">總股數</th>
+                      <th class="text-right">加權均價</th>
+                      <th class="text-right">總投入成本</th>
+                      <th class="text-right">目前現價（可修改）</th>
+                      <th class="text-right">目前市值</th>
+                      <th class="text-right">未實現損益／報酬率</th>
+                      <th class="text-right">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="stock-tbody"></tbody>
+                </table>
+              </div>
+
+              <div id="stock-empty-state" class="empty-state hidden">
+                <p class="empty-title">目前尚無股票部位紀錄</p>
+                <p class="empty-desc">請由左側新增買入批次，或點擊「一鍵載入標準測試資料」。</p>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- 區塊 C：外幣部位與即時匯率管理 -->
+        <section class="section-block" aria-labelledby="fx-block-title">
+          <div class="block-heading">
+            <h3 id="fx-block-title">外幣持有與匯率換算（換算 TWD）</h3>
+            <button type="button" id="btn-fetch-fx-rates" class="btn btn-secondary btn-sm">
+              更新免費即時匯率（API）
+            </button>
+          </div>
+
+          <!-- 匯率設定卡片列 -->
+          <div class="card fx-rates-panel">
+            <p id="fx-rate-status" class="fx-rate-status"></p>
+            <div id="fx-rates-grid" class="fx-rates-grid"></div>
+          </div>
+
+          <div class="dashboard-grid dashboard-grid-invest">
+            <!-- 新增／編輯外幣部位 -->
+            <section class="card" aria-labelledby="fx-form-title">
+              <div class="card-header">
+                <h4 id="fx-form-title">新增外幣部位</h4>
+                <button type="button" id="btn-cancel-fx-edit" class="btn btn-text hidden">取消編輯</button>
+              </div>
+
+              <form id="fx-holding-form" class="form-stack" novalidate>
+                <input type="hidden" id="fx-id" value="" />
+
+                <div class="form-group">
+                  <label for="fx-currency">幣別 <span class="required">*</span></label>
+                  <select id="fx-currency" class="form-control"></select>
+                </div>
+
+                <div class="form-group">
+                  <label for="fx-amount">持有金額（原幣） <span class="required">*</span></label>
+                  <input
+                    type="number"
+                    id="fx-amount"
+                    class="form-control tabular-nums"
+                    placeholder="請輸入大於 0 的金額"
+                    min="0.01"
+                    step="any"
+                    required
+                  />
+                </div>
+
+                <div class="form-group">
+                  <label for="fx-note">備註（選填）</label>
+                  <input
+                    type="text"
+                    id="fx-note"
+                    class="form-control"
+                    placeholder="例如：美元定存、旅遊日圓"
+                    maxlength="50"
+                  />
+                </div>
+
+                <p id="fx-form-error" class="form-error hidden" role="alert"></p>
+
+                <button type="submit" id="btn-submit-fx" class="btn btn-primary btn-full">新增外幣</button>
+              </form>
+            </section>
+
+            <!-- 各幣別合計與持有明細 -->
+            <section class="card card-table" aria-labelledby="fx-table-title">
+              <div class="card-header">
+                <div>
+                  <h4 id="fx-table-title">外幣持有明細與各幣別合計</h4>
+                  <p class="card-subtitle">修改上方匯率或持股金額時，新台幣市值即時重算</p>
+                </div>
+              </div>
+
+              <div id="fx-subtotals" class="fx-subtotals"></div>
+
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>幣別</th>
+                      <th>備註</th>
+                      <th class="text-right">原幣持有量</th>
+                      <th class="text-right">適用匯率（TWD）</th>
+                      <th class="text-right">換算市值（TWD）</th>
+                      <th class="text-right">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="fx-tbody"></tbody>
+                </table>
+              </div>
+
+              <div id="fx-empty-state" class="empty-state hidden">
+                <p class="empty-title">目前尚無外幣持有紀錄</p>
+                <p class="empty-desc">請由左側新增外幣部位，或點擊「一鍵載入標準測試資料」。</p>
+              </div>
+            </section>
+          </div>
+        </section>
+      </section>
+
+      <!-- 分頁 3：分期試算、資產總覽與壓力測試（第 3 步核心功能） -->
+      <section id="panel-overview" class="tab-panel" aria-labelledby="tab-overview-title">
+        <div class="section-header">
+          <div>
+            <h2 id="tab-overview-title">總資產與淨資產總覽、分期負債與壓力測試</h2>
+            <p class="section-desc">
+              即時彙總現金結餘、台美股與外幣資產，並連動分期負債計算淨資產；支援敏感度壓力模擬與完整 JSON 備份還原。
+            </p>
+          </div>
+
+          <div class="backup-toolbar">
+            <button type="button" id="btn-export-json" class="btn btn-secondary btn-sm">
+              匯出 JSON 備份
+            </button>
+            <button type="button" id="btn-import-json" class="btn btn-outline btn-sm">
+              匯入 JSON 還原
+            </button>
+            <input
+              type="file"
+              id="input-import-json"
+              class="hidden"
+              accept=".json,application/json"
+              aria-label="選擇 JSON 備份檔案"
+            />
+          </div>
+        </div>
+
+        <p id="backup-status" class="backup-status-bar"></p>
+
+        <!-- 總資產／總負債／淨資產 KPI -->
+        <div class="kpi-grid" aria-live="polite">
+          <article class="kpi-card kpi-income">
+            <div class="kpi-header">
+              <span class="kpi-label">總資產（TWD）</span>
+              <span class="kpi-badge badge-income">ASSETS</span>
+            </div>
+            <div id="kpi-total-assets" class="kpi-value tabular-nums">NT$ 0</div>
+            <div id="kpi-total-assets-meta" class="kpi-meta">現金＋台股＋美股(TWD)＋外幣(TWD)</div>
+          </article>
+
+          <article class="kpi-card kpi-expense">
+            <div class="kpi-header">
+              <span class="kpi-label">總負債（TWD）</span>
+              <span class="kpi-badge badge-expense">LIABILITIES</span>
+            </div>
+            <div id="kpi-total-liabilities" class="kpi-value tabular-nums">NT$ 0</div>
+            <div id="kpi-total-liabilities-meta" class="kpi-meta">目前無未償分期負債</div>
+          </article>
+
+          <article class="kpi-card kpi-balance">
+            <div class="kpi-header">
+              <span class="kpi-label">淨資產（TWD）</span>
+              <span class="kpi-badge badge-balance">NET WORTH</span>
+            </div>
+            <div id="kpi-net-worth" class="kpi-value tabular-nums">NT$ 0</div>
+            <div id="kpi-net-worth-meta" class="kpi-meta">總資產扣除總負債｜負債比 0.0%</div>
+          </article>
+        </div>
+
+        <!-- 區塊 A：資產組成明細 + 匯率／股價壓力測試模擬器 -->
+        <div class="overview-two-col">
+          <!-- 資產負債組成表 -->
+          <section class="card card-table" aria-labelledby="asset-breakdown-title">
+            <div class="card-header">
+              <div>
+                <h3 id="asset-breakdown-title">資產負債組成明細</h3>
+                <p class="card-subtitle">隨收支結餘、股票現價、外幣匯率與分期負債即時連動</p>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>項目</th>
+                    <th class="text-right">金額（TWD）</th>
+                    <th class="text-right">資產佔比／負債比</th>
+                  </tr>
+                </thead>
+                <tbody id="asset-breakdown-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 匯率與股價壓力測試模擬器 -->
+          <section class="card" aria-labelledby="stress-test-title">
+            <div class="card-header">
+              <div>
+                <h3 id="stress-test-title">匯率與股價壓力測試模擬器</h3>
+                <p class="card-subtitle">純數值敏感度試算，不修改實際資料，亦不提供任何買賣建議</p>
+              </div>
+              <button type="button" id="btn-stress-reset" class="btn btn-text">重設 0%</button>
+            </div>
+
+            <div class="stress-controls">
+              <div class="slider-group">
+                <div class="slider-header">
+                  <label for="stress-fx-slider">匯率波動幅度（±20%）</label>
+                  <strong id="stress-fx-value" class="slider-value tabular-nums pnl-neutral">0%</strong>
+                </div>
+                <input
+                  type="range"
+                  id="stress-fx-slider"
+                  class="range-slider"
+                  min="-20"
+                  max="20"
+                  step="1"
+                  value="0"
+                />
+                <div class="slider-ticks">
+                  <span>-20%</span>
+                  <span>-10%</span>
+                  <span>0%</span>
+                  <span>+10%</span>
+                  <span>+20%</span>
+                </div>
+              </div>
+
+              <div class="slider-group">
+                <div class="slider-header">
+                  <label for="stress-stock-slider">持股漲跌幅度（±30%）</label>
+                  <strong id="stress-stock-value" class="slider-value tabular-nums pnl-neutral">0%</strong>
+                </div>
+                <input
+                  type="range"
+                  id="stress-stock-slider"
+                  class="range-slider"
+                  min="-30"
+                  max="30"
+                  step="1"
+                  value="0"
+                />
+                <div class="slider-ticks">
+                  <span>-30%</span>
+                  <span>-15%</span>
+                  <span>0%</span>
+                  <span>+15%</span>
+                  <span>+30%</span>
+                </div>
+              </div>
+
+              <div class="preset-row">
+                <button type="button" class="btn-icon" data-stress-preset data-fx="-10" data-stock="-15">
+                  溫和回檔（匯率 -10%／股價 -15%）
+                </button>
+                <button type="button" class="btn-icon" data-stress-preset data-fx="-20" data-stock="-30">
+                  極端壓力（匯率 -20%／股價 -30%）
+                </button>
+                <button type="button" class="btn-icon" data-stress-preset data-fx="10" data-stock="15">
+                  正向情境（匯率 +10%／股價 +15%）
+                </button>
+              </div>
+            </div>
+
+            <div class="stress-results" aria-live="polite">
+              <div class="stress-metric">
+                <span class="stress-metric-label">模擬總資產</span>
+                <div class="stress-metric-values">
+                  <span class="stress-base tabular-nums">基準 <span id="stress-base-assets">NT$ 0</span></span>
+                  <strong id="stress-sim-assets" class="stress-sim tabular-nums">NT$ 0</strong>
+                  <span id="stress-delta-assets" class="stress-delta tabular-nums">NT$ 0（0.00%）</span>
+                </div>
+              </div>
+
+              <div class="stress-metric">
+                <span class="stress-metric-label">模擬股票未實現損益</span>
+                <div class="stress-metric-values">
+                  <span class="stress-base tabular-nums">基準 <span id="stress-base-pnl">NT$ 0</span></span>
+                  <strong id="stress-sim-pnl" class="stress-sim tabular-nums">NT$ 0</strong>
+                  <span id="stress-delta-pnl" class="stress-delta tabular-nums">NT$ 0</span>
+                </div>
+              </div>
+
+              <div class="stress-metric">
+                <span class="stress-metric-label">模擬淨資產</span>
+                <div class="stress-metric-values">
+                  <span class="stress-base tabular-nums">基準 <span id="stress-base-net">NT$ 0</span></span>
+                  <strong id="stress-sim-net" class="stress-sim tabular-nums">NT$ 0</strong>
+                  <span id="stress-delta-net" class="stress-delta tabular-nums">NT$ 0（0.00%）</span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 區塊 B：分期試算器與分期負債追蹤 -->
+        <section class="section-block" aria-labelledby="installments-block-title">
+          <div class="block-heading">
+            <h3 id="installments-block-title">分期試算器與分期負債追蹤</h3>
+            <span class="block-hint">支援 0% 無息分期（尾數併入末期）與有息本息平均攤還</span>
+          </div>
+
+          <div class="installment-two-col">
+            <!-- 左側：分期試算器與逐期攤還表 -->
+            <section class="card" aria-labelledby="inst-calc-title">
+              <div class="card-header">
+                <div>
+                  <h4 id="inst-calc-title">分期付款試算器</h4>
+                  <p class="card-subtitle">輸入總額、期數與年利率，即時檢視逐期攤還明細</p>
+                </div>
+              </div>
+
+              <form id="installment-form" class="form-stack" novalidate>
+                <div class="form-group">
+                  <label for="inst-title">分期項目名稱 <span class="required">*</span></label>
+                  <input
+                    type="text"
+                    id="inst-title"
+                    class="form-control"
+                    value="筆電分期"
+                    placeholder="例如：筆電分期、個人信貸"
+                    maxlength="50"
+                    required
+                  />
+                </div>
+
+                <div class="form-row-3">
+                  <div class="form-group">
+                    <label for="inst-principal">消費／貸款總額（TWD） <span class="required">*</span></label>
+                    <input
+                      type="number"
+                      id="inst-principal"
+                      class="form-control tabular-nums"
+                      value="36000"
+                      min="1"
+                      step="1"
+                      required
+                    />
+                  </div>
+                  <div class="form-group">
+                    <label for="inst-months">期數（月） <span class="required">*</span></label>
+                    <input
+                      type="number"
+                      id="inst-months"
+                      class="form-control tabular-nums"
+                      value="12"
+                      min="1"
+                      max="600"
+                      step="1"
+                      required
+                    />
+                  </div>
+                  <div class="form-group">
+                    <label for="inst-rate">年利率（%） <span class="required">*</span></label>
+                    <input
+                      type="number"
+                      id="inst-rate"
+                      class="form-control tabular-nums"
+                      value="0"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <p id="inst-form-error" class="form-error hidden" role="alert"></p>
+
+                <div class="inst-btn-row">
+                  <button type="submit" class="btn btn-secondary">計算攤還表</button>
+                  <button type="button" id="btn-add-to-debts" class="btn btn-primary">
+                    加入我的分期負債
+                  </button>
+                </div>
+              </form>
+
+              <!-- 試算結果摘要與逐期攤還表 -->
+              <div id="inst-preview-section" class="inst-preview hidden">
+                <div class="inst-summary-grid">
+                  <div class="inst-summary-box">
+                    <span class="inst-summary-label">每期應繳金額</span>
+                    <strong id="inst-monthly-payment" class="inst-summary-val tabular-nums">NT$ 0</strong>
+                    <span id="inst-monthly-note" class="inst-summary-note"></span>
+                  </div>
+                  <div class="inst-summary-box">
+                    <span class="inst-summary-label">總利息支出</span>
+                    <strong id="inst-total-interest" class="inst-summary-val tabular-nums">NT$ 0</strong>
+                  </div>
+                  <div class="inst-summary-box">
+                    <span class="inst-summary-label">總還款金額</span>
+                    <strong id="inst-total-payment" class="inst-summary-val tabular-nums">NT$ 0</strong>
+                  </div>
+                </div>
+
+                <div class="table-responsive inst-schedule-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>期數</th>
+                        <th class="text-right">每期應繳</th>
+                        <th class="text-right">償還本金</th>
+                        <th class="text-right">利息</th>
+                        <th class="text-right">剩餘本金</th>
+                      </tr>
+                    </thead>
+                    <tbody id="inst-schedule-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+
+            <!-- 右側：我的分期負債清單與逐期還款追蹤 -->
+            <section class="card" aria-labelledby="my-debts-title">
+              <div class="card-header card-header-wrap">
+                <div>
+                  <h4 id="my-debts-title">我的分期負債清單</h4>
+                  <p id="debt-count-label" class="card-subtitle">共 0 筆分期負債</p>
+                </div>
+              </div>
+
+              <div class="debt-auto-option">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="debt-auto-expense" checked />
+                  <span>標記「已繳一期」時，自動產生一筆支出紀錄</span>
+                </label>
+                <div class="debt-cat-select">
+                  <label for="debt-expense-category">支出分類</label>
+                  <select id="debt-expense-category" class="form-control form-control-sm"></select>
+                </div>
+              </div>
+
+              <div id="debt-list" class="debt-list" aria-live="polite"></div>
+            </section>
+          </div>
+        </section>
+      </section>
+
+      <!-- 分頁 4：Firebase Google 登入、雲端同步與 RBAC 權限管理（第 4 步核心功能） -->
+      <section id="panel-cloud" class="tab-panel" aria-labelledby="tab-cloud-title">
+        <div class="section-header">
+          <div>
+            <h2 id="tab-cloud-title">雲端同步與 RBAC 權限管理</h2>
+            <p class="section-desc">
+              透過 Firebase Authentication（Google 登入）與 Cloud Firestore（獨立集合 <code>finance_workspaces</code>）同步財務資料，並透過前後端雙重控管區分「可讀寫」與「唯讀」角色。
+            </p>
+          </div>
+          <span id="cloud-sync-status" class="sync-status-pill sync-neutral">本機模式</span>
+        </div>
+
+        <!-- 尚未填入 Firebase 設定時的友善提示 -->
+        <div id="cloud-config-notice" class="config-notice hidden" role="note">
+          <strong>提醒：尚未設定 Firebase Web App 公開連線資訊</strong>
+          <p>
+            請開啟 <code>js/firebase-config.js</code> 並填入您的 Firebase 專案設定（與旅遊分帳系統共用專案、本系統獨立使用 <code>finance_workspaces</code> 集合），並將 <code>firestore.rules</code> 合併發布至 Firebase Console。設定前您仍可在本機體驗下方權限管理面板與「唯讀視角預覽」。
+          </p>
+        </div>
+
+        <div class="cloud-grid">
+          <!-- 左欄：Google 登入 + 雲端空間切換 + 唯讀視角預覽 -->
+          <div class="left-column">
+            <!-- Google 登入卡片 -->
+            <section class="card" aria-labelledby="auth-card-title">
+              <div class="card-header">
+                <div>
+                  <h3 id="auth-card-title">Google 帳號登入</h3>
+                  <p id="auth-status-text" class="card-subtitle">尚未登入 Google 帳號</p>
+                </div>
+              </div>
+              <p id="auth-user-detail" class="cloud-meta-text"></p>
+              <div class="cloud-btn-row">
+                <button type="button" id="btn-google-signin" class="btn btn-primary">
+                  使用 Google 帳號登入
+                </button>
+                <button type="button" id="btn-google-signout" class="btn btn-outline hidden">
+                  登出帳號
+                </button>
+              </div>
+            </section>
+
+            <!-- 雲端空間與即時同步卡片 -->
+            <section class="card" aria-labelledby="workspace-card-title">
+              <div class="card-header">
+                <div>
+                  <h3 id="workspace-card-title">雲端財務空間（finance_workspaces）</h3>
+                  <p class="card-subtitle">支援個人空間與他人授權分享空間切換</p>
+                </div>
+              </div>
+
+              <div class="form-stack">
+                <div class="form-group">
+                  <label for="cloud-workspace-select">目前連線空間</label>
+                  <select id="cloud-workspace-select" class="form-control" disabled>
+                    <option value="">（登入 Google 後顯示可存取之雲端空間）</option>
+                  </select>
+                </div>
+
+                <p id="cloud-workspace-meta" class="cloud-meta-text"></p>
+
+                <div class="cloud-btn-row">
+                  <button type="button" id="btn-sync-now" class="btn btn-secondary btn-sm" disabled>
+                    立即同步至雲端
+                  </button>
+                  <button type="button" id="btn-create-workspace" class="btn btn-outline btn-sm" disabled>
+                    建立／覆蓋我的空間
+                  </button>
+                  <button type="button" id="btn-copy-share-link" class="btn btn-outline btn-sm" disabled>
+                    複製分享連結
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <!-- 唯讀視角預覽卡片 -->
+            <section class="card card-preview-toggle" aria-labelledby="preview-toggle-title">
+              <div class="card-header">
+                <div>
+                  <h3 id="preview-toggle-title">唯讀視角預覽（測試與截圖用）</h3>
+                  <p id="readonly-preview-status" class="card-subtitle">
+                    開啟後可立即檢視唯讀帳號所看到的鎖定畫面
+                  </p>
+                </div>
+                <label class="switch" aria-label="切換唯讀視角預覽">
+                  <input type="checkbox" id="toggle-readonly-preview" />
+                  <span class="switch-slider"></span>
+                </label>
+              </div>
+              <p class="cloud-meta-text">
+                開啟時系統將顯示「唯讀模式（僅可檢視）」橫幅並鎖定所有新增、編輯、刪除與匯入操作，僅保留檢視、篩選、展開明細、分期純試算、壓力測試模擬與匯出 JSON。
+              </p>
+            </section>
+          </div>
+
+          <!-- 右欄：RBAC 角色權限管理面板 -->
+          <div class="right-column">
+            <section class="card" aria-labelledby="rbac-panel-title">
+              <div class="card-header">
+                <div>
+                  <h3 id="rbac-panel-title">RBAC 權限管理面板（可讀／可寫名單）</h3>
+                  <p class="card-subtitle">
+                    授權 Email 皆自動轉小寫儲存於 <code>writers</code>（可讀寫）與 <code>readers</code>（唯讀），預設納入 <code>willy117@gmail.com</code>。
+                  </p>
+                </div>
+              </div>
+
+              <div class="owner-info-box">
+                <span class="owner-info-label">空間擁有者（ownerEmail｜完整管理權限）</span>
+                <strong id="rbac-owner-info" class="owner-info-val">（登入後自動綁定）</strong>
+              </div>
+
+              <p id="rbac-owner-notice" class="rbac-notice hidden"></p>
+
+              <form id="rbac-add-form" class="rbac-form" novalidate>
+                <div class="form-row-rbac">
+                  <div class="form-group">
+                    <label for="rbac-email">授權帳號 Email <span class="required">*</span></label>
+                    <input
+                      type="email"
+                      id="rbac-email"
+                      class="form-control form-control-sm"
+                      placeholder="例如：willy117@gmail.com"
+                      required
+                    />
+                  </div>
+                  <div class="form-group">
+                    <label for="rbac-role">存取角色</label>
+                    <select id="rbac-role" class="form-control form-control-sm">
+                      <option value="reader">唯讀（reader）</option>
+                      <option value="writer">可讀寫（writer）</option>
+                    </select>
+                  </div>
+                  <button type="submit" class="btn btn-primary btn-sm rbac-submit-btn">加入／更新</button>
+                </div>
+                <p id="rbac-form-error" class="form-error hidden" role="alert"></p>
+              </form>
+
+              <div class="table-responsive rbac-table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>授權 Email（小寫）</th>
+                      <th>權限角色</th>
+                      <th class="text-right">權限操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rbac-tbody"></tbody>
+                </table>
+              </div>
+
+              <div class="rbac-legend">
+                <div><strong>擁有者（owner）</strong>：可讀寫所有財務資料、管理 <code>writers</code>／<code>readers</code> 名單並刪除空間。</div>
+                <div><strong>可讀寫（writer）</strong>：可新增、編輯、刪除財務資料並同步雲端，但不可修改擁有者或授權名單。</div>
+                <div><strong>唯讀（reader）</strong>：前端隱藏／鎖定所有寫入操作，且 Firestore Security Rules 於後端同步拒絕寫入。</div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <div class="footer-inner">
+        <span>個人金融與資產管理系統｜純紀錄與數值試算工具，不提供任何投資買賣建議</span>
+        <span>本機資料自動儲存於瀏覽器</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 友善列印月報表專屬容器（螢幕檢視隱藏、列印時顯示） -->
+  <div id="print-report-root" class="print-only" aria-hidden="true"></div>
+
+  <!-- 輕量提示 Toast -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- 穩定 CDN：Chart.js v4 -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

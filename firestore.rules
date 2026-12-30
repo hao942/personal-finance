@@ -1,0 +1,122 @@
+rules_version = '2';
+
+// 合併版 Cloud Firestore Security Rules
+// 同時保留第一個系統（travel_trips）與本系統（finance_workspaces）的獨立規則
+// 請複製本檔案內容貼至 Firebase Console → Firestore Database → Rules 並發布
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    // =========================================================
+    // 1. 保留原系統集合：travel_trips（旅遊分帳系統）
+    //    若原專案有客製欄位條件，可保留或依需求微調此區塊
+    // =========================================================
+    match /travel_trips/{tripId} {
+      function isTripOwner() {
+        return isSignedIn() && (
+          resource.data.ownerUid == request.auth.uid ||
+          (resource.data.ownerEmail is string && resource.data.ownerEmail.lower() == userEmail())
+        );
+      }
+
+      function isTripWriter() {
+        return isSignedIn() &&
+          resource.data.writers is list &&
+          userEmail() in resource.data.writers;
+      }
+
+      function isTripReader() {
+        return isSignedIn() &&
+          resource.data.readers is list &&
+          userEmail() in resource.data.readers;
+      }
+
+      function isTripMember() {
+        return isSignedIn() &&
+          resource.data.members is list &&
+          userEmail() in resource.data.members;
+      }
+
+      allow read: if isTripOwner() || isTripWriter() || isTripReader() || isTripMember();
+      allow create: if isSignedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isTripOwner() || isTripWriter() || isTripMember();
+      allow delete: if isTripOwner();
+
+      // 若旅遊分帳有子集合，一併保留相容讀寫權限
+      match /{subcollection=**} {
+        allow read, write: if isSignedIn();
+      }
+    }
+
+    // =========================================================
+    // 2. 本系統集合：finance_workspaces（個人金融與資產管理系統）
+    //    欄位規格：ownerUid、ownerEmail（小寫）、writers（小寫 Email 陣列）、readers（小寫 Email 陣列）
+    // =========================================================
+    match /finance_workspaces/{workspaceId} {
+      function isFinanceOwner() {
+        return isSignedIn() && (
+          resource.data.ownerUid == request.auth.uid ||
+          (resource.data.ownerEmail is string && resource.data.ownerEmail == userEmail())
+        );
+      }
+
+      function isFinanceWriter() {
+        return isSignedIn() &&
+          resource.data.writers is list &&
+          userEmail() in resource.data.writers;
+      }
+
+      function isFinanceReader() {
+        return isSignedIn() &&
+          resource.data.readers is list &&
+          userEmail() in resource.data.readers;
+      }
+
+      function isValidWorkspaceSchema(docData) {
+        return docData.ownerUid is string &&
+          docData.ownerEmail is string &&
+          docData.writers is list &&
+          docData.readers is list &&
+          docData.data is map;
+      }
+
+      // 可讀：擁有者、可寫名單（writers）或唯讀名單（readers）
+      allow read: if isFinanceOwner() || isFinanceWriter() || isFinanceReader();
+
+      // 建立：必須由已登入使用者建立且將自己設為 ownerUid 與小寫 ownerEmail
+      allow create: if isSignedIn() &&
+        isValidWorkspaceSchema(request.resource.data) &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.ownerEmail == userEmail();
+
+      // 更新：
+      // - 擁有者：可更新財務資料與 writers／readers 權限名單（不可竄改 ownerUid／ownerEmail）
+      // - 可寫協作者（writers）：僅可更新 data／updatedAt／updatedBy，不可更動權限名單或擁有者
+      // - 唯讀訪客（readers）：後端直接拒絕寫入
+      allow update: if isSignedIn() &&
+        isValidWorkspaceSchema(request.resource.data) &&
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        request.resource.data.ownerEmail == resource.data.ownerEmail && (
+          isFinanceOwner() || (
+            isFinanceWriter() &&
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['data', 'updatedAt', 'updatedBy'])
+          )
+        );
+
+      // 刪除：僅限擁有者
+      allow delete: if isFinanceOwner();
+    }
+
+    // 其餘未明確授權之路徑一律拒絕
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

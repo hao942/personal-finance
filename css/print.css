@@ -1,0 +1,170 @@
+/* =========================================================
+   友善列印月報表專屬樣式（Print CSS - 第 5 步）
+   ========================================================= */
+
+@page {
+  size: A4 portrait;
+  margin: 14mm 12mm;
+}
+
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 11px !important;
+    line-height: 1.45 !important;
+  }
+
+  .app-shell,
+  .toast-container {
+    display: none !important;
+  }
+
+  #print-report-root {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    border-bottom: 2px solid #0f172a;
+    padding-bottom: 8px;
+    margin-bottom: 14px;
+  }
+
+  .print-header h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    color: #0f172a;
+  }
+
+  .print-subtitle {
+    margin: 3px 0 0;
+    font-size: 10.5px;
+    color: #475569;
+  }
+
+  .print-meta {
+    text-align: right;
+    font-size: 10px;
+    color: #475569;
+    line-height: 1.5;
+  }
+
+  .print-section {
+    margin-bottom: 14px;
+    break-inside: avoid;
+  }
+
+  .print-section-breakable {
+    margin-bottom: 14px;
+  }
+
+  .print-section h2,
+  .print-section-breakable h2 {
+    margin: 0 0 6px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #0f172a;
+    padding-left: 7px;
+    border-left: 3px solid #1d4ed8;
+  }
+
+  .print-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 10px;
+    break-inside: avoid;
+  }
+
+  .print-kpi-box {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 7px 9px;
+    background-color: #f8fafc;
+  }
+
+  .print-kpi-label {
+    display: block;
+    font-size: 9.5px;
+    color: #475569;
+    margin-bottom: 2px;
+  }
+
+  .print-kpi-value {
+    display: block;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #0f172a;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 10.5px;
+    margin-top: 4px;
+  }
+
+  .print-table thead {
+    display: table-header-group;
+  }
+
+  .print-table tr {
+    break-inside: avoid;
+  }
+
+  .print-table th,
+  .print-table td {
+    border: 1px solid #cbd5e1;
+    padding: 5px 7px;
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  .print-table th {
+    background-color: #f1f5f9;
+    font-weight: 700;
+    color: #1e293b;
+  }
+
+  .print-table td.text-right,
+  .print-table th.text-right {
+    text-align: right;
+  }
+
+  .print-table tr.print-summary-row td {
+    background-color: #f8fafc;
+    font-weight: 700;
+  }
+
+  .print-empty {
+    margin: 4px 0 0;
+    font-size: 10.5px;
+    color: #64748b;
+    font-style: italic;
+  }
+
+  .print-footer {
+    margin-top: 16px;
+    padding-top: 8px;
+    border-top: 1px solid #cbd5e1;
+    font-size: 9.5px;
+    color: #64748b;
+    display: flex;
+    justify-content: space-between;
+  }
+}
