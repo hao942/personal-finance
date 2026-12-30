@@ -16,7 +16,7 @@ export const ALL_CATEGORIES = Array.from(
   new Set([...INCOME_CATEGORIES, ...EXPENSE_CATEGORIES])
 );
 
-export const TOTAL_EXPENSE_BUDGET_KEY = '__TOTAL__';
+export const TOTAL_EXPENSE_BUDGET_KEY = 'TOTAL_EXPENSE';
 
 export const SUPPORTED_CURRENCIES = [
   { code: 'USD', name: '美元', symbol: 'US$' },
