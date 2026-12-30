@@ -1,120 +1,238 @@
 rules_version = '2';
 
-// 合併版 Cloud Firestore Security Rules
-// 同時保留第一個系統（travel_trips）與本系統（finance_workspaces）的獨立規則
-// 請複製本檔案內容貼至 Firebase Console → Firestore Database → Rules 並發布
+// ===============================================================
+// Assumed Data Models
+// ===============================================================
+//
+// Merged Cloud Firestore Security Rules for shared Firebase project:
+//   1. travel_trips/{tripId}        - Existing travel split app (12540692travel, exact preserved rules)
+//   2. finance_workspaces/{workspaceId} - Personal Finance Dashboard (RBAC-protected workspaces)
+//
+// Collection: travel_trips
+// Document ID: {tripId}
+// Fields (preserved for existing travel split app):
+//   - ownerUid: string (required, immutable, matches creator request.auth.uid)
+//   - ownerEmail: string (required, immutable, lowercase creator email)
+//   - allowedEmails: list<string> (required, lowercase member emails; must always include ownerEmail)
+//
+// Collection: finance_workspaces
+// Document ID: {workspaceId} (client default: ws_{ownerUid})
+// Fields (strict schema - exact 8 keys required):
+//   - name: string (required, 1..100 chars) - workspace display name
+//   - ownerUid: string (required, immutable, 1..128 chars, equals creator request.auth.uid)
+//   - ownerEmail: string (required, immutable, lowercase email <= 254 chars, equals creator userEmail())
+//   - writers: list<string> (required, max 50 items, lowercase emails of read/write collaborators)
+//   - readers: list<string> (required, max 50 items, lowercase emails of read-only viewers)
+//   - data: map (required, strict snapshot keys: transactions, budgets, stocks, fxHoldings, fxRates, fxMeta, debts)
+//   - updatedAt: string (required, ISO-8601 timestamp string, 20..40 chars)
+//   - updatedBy: string (required, lowercase email <= 254 chars, must equal acting user's userEmail())
+//
+// Client Queries Supported (js/auth-sync.js):
+//   - where('ownerUid', '==', currentUser.uid)
+//   - where('writers', 'array-contains', email)
+//   - where('readers', 'array-contains', email)
+//   - Single-document onSnapshot on finance_workspaces/{workspaceId}
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ===============================================================
+    // Shared Authentication & Validation Helper Functions
+    // ===============================================================
+
     function isSignedIn() {
-      return request.auth != null && request.auth.token.email != null;
+      return request.auth != null;
     }
 
     function userEmail() {
-      return request.auth.token.email.lower();
+      return request.auth != null &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string
+        ? request.auth.token.email.lower()
+        : '';
     }
 
-    // =========================================================
-    // 1. 保留原系統集合：travel_trips（旅遊分帳系統）
-    //    若原專案有客製欄位條件，可保留或依需求微調此區塊
-    // =========================================================
+    function hasAuthenticatedEmail() {
+      return isSignedIn() && userEmail() != '';
+    }
+
+    function hasRequiredFields(docData, fields) {
+      return docData.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(docData, fields) {
+      return docData.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 254 &&
+        email == email.lower() &&
+        email.matches("^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$");
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() >= 20 &&
+        dateStr.size() <= 40 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$");
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // ===============================================================
+    // 1. Existing App Collection: travel_trips/{tripId} (12540692travel)
+    //    Exact semantics preserved so the travel split app continues working.
+    // ===============================================================
+
+    function isTripOwner(data) {
+      return isSignedIn() && data.ownerUid == request.auth.uid;
+    }
+
+    function isTripAllowedMember(data) {
+      return isSignedIn() &&
+        userEmail() != '' &&
+        data.allowedEmails is list &&
+        userEmail() in data.allowedEmails;
+    }
+
     match /travel_trips/{tripId} {
-      function isTripOwner() {
-        return isSignedIn() && (
-          resource.data.ownerUid == request.auth.uid ||
-          (resource.data.ownerEmail is string && resource.data.ownerEmail.lower() == userEmail())
-        );
-      }
+      allow read: if isTripOwner(resource.data) || isTripAllowedMember(resource.data);
 
-      function isTripWriter() {
-        return isSignedIn() &&
-          resource.data.writers is list &&
-          userEmail() in resource.data.writers;
-      }
+      allow create: if isSignedIn() &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.ownerEmail == userEmail() &&
+        request.resource.data.allowedEmails is list &&
+        userEmail() in request.resource.data.allowedEmails;
 
-      function isTripReader() {
-        return isSignedIn() &&
-          resource.data.readers is list &&
-          userEmail() in resource.data.readers;
-      }
+      allow update: if (isTripOwner(resource.data) || isTripAllowedMember(resource.data)) &&
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        request.resource.data.ownerEmail == resource.data.ownerEmail &&
+        request.resource.data.allowedEmails is list &&
+        resource.data.ownerEmail in request.resource.data.allowedEmails;
 
-      function isTripMember() {
-        return isSignedIn() &&
-          resource.data.members is list &&
-          userEmail() in resource.data.members;
-      }
-
-      allow read: if isTripOwner() || isTripWriter() || isTripReader() || isTripMember();
-      allow create: if isSignedIn() && request.resource.data.ownerUid == request.auth.uid;
-      allow update: if isTripOwner() || isTripWriter() || isTripMember();
-      allow delete: if isTripOwner();
-
-      // 若旅遊分帳有子集合，一併保留相容讀寫權限
-      match /{subcollection=**} {
-        allow read, write: if isSignedIn();
-      }
+      allow delete: if isTripOwner(resource.data);
     }
 
-    // =========================================================
-    // 2. 本系統集合：finance_workspaces（個人金融與資產管理系統）
-    //    欄位規格：ownerUid、ownerEmail（小寫）、writers（小寫 Email 陣列）、readers（小寫 Email 陣列）
-    // =========================================================
+    // ===============================================================
+    // 2. Personal Finance Collection: finance_workspaces/{workspaceId}
+    //    Strict schema, size bounds, immutable ownership, and RBAC separation.
+    // ===============================================================
+
+    function isFinanceOwner(data) {
+      return isSignedIn() && data.ownerUid == request.auth.uid;
+    }
+
+    function isFinanceWriter(data) {
+      return hasAuthenticatedEmail() &&
+        data.writers is list &&
+        userEmail() in data.writers;
+    }
+
+    function isFinanceReader(data) {
+      return hasAuthenticatedEmail() &&
+        data.readers is list &&
+        userEmail() in data.readers;
+    }
+
+    function isValidFinanceSnapshot(snapshot) {
+      return snapshot is map &&
+        snapshot.keys().hasOnly([
+          'transactions',
+          'budgets',
+          'stocks',
+          'fxHoldings',
+          'fxRates',
+          'fxMeta',
+          'debts'
+        ]) &&
+        (!('transactions' in snapshot) || isValidList(snapshot.transactions, 5000)) &&
+        (!('budgets' in snapshot) || (snapshot.budgets is map && snapshot.budgets.size() <= 200)) &&
+        (!('stocks' in snapshot) || isValidList(snapshot.stocks, 500)) &&
+        (!('fxHoldings' in snapshot) || isValidList(snapshot.fxHoldings, 500)) &&
+        (!('fxRates' in snapshot) || (snapshot.fxRates is map && snapshot.fxRates.size() <= 200)) &&
+        (!('fxMeta' in snapshot) || (snapshot.fxMeta is map && snapshot.fxMeta.size() <= 20)) &&
+        (!('debts' in snapshot) || isValidList(snapshot.debts, 200));
+    }
+
+    function isValidFinanceWorkspace(docData) {
+      let allowedKeys = [
+        'name',
+        'ownerUid',
+        'ownerEmail',
+        'writers',
+        'readers',
+        'data',
+        'updatedAt',
+        'updatedBy'
+      ];
+      return hasOnlyAllowedFields(docData, allowedKeys) &&
+        hasRequiredFields(docData, allowedKeys) &&
+        docData.name is string &&
+        docData.name.size() > 0 &&
+        docData.name.size() <= 100 &&
+        docData.ownerUid is string &&
+        docData.ownerUid.size() > 0 &&
+        docData.ownerUid.size() <= 128 &&
+        isValidEmail(docData.ownerEmail) &&
+        isValidList(docData.writers, 50) &&
+        isValidList(docData.readers, 50) &&
+        isValidFinanceSnapshot(docData.data) &&
+        isValidDateString(docData.updatedAt) &&
+        isValidEmail(docData.updatedBy);
+    }
+
     match /finance_workspaces/{workspaceId} {
-      function isFinanceOwner() {
-        return isSignedIn() && (
-          resource.data.ownerUid == request.auth.uid ||
-          (resource.data.ownerEmail is string && resource.data.ownerEmail == userEmail())
-        );
-      }
+      // Read: owner, writer, or reader (aligned with ownerUid ==, writers array-contains, readers array-contains queries)
+      allow read: if isFinanceOwner(resource.data) ||
+        isFinanceWriter(resource.data) ||
+        isFinanceReader(resource.data);
 
-      function isFinanceWriter() {
-        return isSignedIn() &&
-          resource.data.writers is list &&
-          userEmail() in resource.data.writers;
-      }
-
-      function isFinanceReader() {
-        return isSignedIn() &&
-          resource.data.readers is list &&
-          userEmail() in resource.data.readers;
-      }
-
-      function isValidWorkspaceSchema(docData) {
-        return docData.ownerUid is string &&
-          docData.ownerEmail is string &&
-          docData.writers is list &&
-          docData.readers is list &&
-          docData.data is map;
-      }
-
-      // 可讀：擁有者、可寫名單（writers）或唯讀名單（readers）
-      allow read: if isFinanceOwner() || isFinanceWriter() || isFinanceReader();
-
-      // 建立：必須由已登入使用者建立且將自己設為 ownerUid 與小寫 ownerEmail
-      allow create: if isSignedIn() &&
-        isValidWorkspaceSchema(request.resource.data) &&
+      // Create: authenticated user with email creating a valid workspace owned by themselves
+      allow create: if hasAuthenticatedEmail() &&
+        isValidFinanceWorkspace(request.resource.data) &&
         request.resource.data.ownerUid == request.auth.uid &&
-        request.resource.data.ownerEmail == userEmail();
+        request.resource.data.ownerEmail == userEmail() &&
+        request.resource.data.updatedBy == userEmail();
 
-      // 更新：
-      // - 擁有者：可更新財務資料與 writers／readers 權限名單（不可竄改 ownerUid／ownerEmail）
-      // - 可寫協作者（writers）：僅可更新 data／updatedAt／updatedBy，不可更動權限名單或擁有者
-      // - 唯讀訪客（readers）：後端直接拒絕寫入
-      allow update: if isSignedIn() &&
-        isValidWorkspaceSchema(request.resource.data) &&
+      // Update:
+      // - Owner: may update name, writers, readers, data, updatedAt, updatedBy (ownerUid & ownerEmail immutable)
+      // - Writer: may ONLY update data, updatedAt, updatedBy (ownerUid, ownerEmail, writers, readers, name immutable)
+      // - Reader: denied all writes
+      allow update: if hasAuthenticatedEmail() &&
+        isValidFinanceWorkspace(request.resource.data) &&
+        areImmutableFieldsUnchanged(['ownerUid', 'ownerEmail']) &&
         request.resource.data.ownerUid == resource.data.ownerUid &&
-        request.resource.data.ownerEmail == resource.data.ownerEmail && (
-          isFinanceOwner() || (
-            isFinanceWriter() &&
+        request.resource.data.ownerEmail == resource.data.ownerEmail &&
+        request.resource.data.updatedBy == userEmail() && (
+          (
+            isFinanceOwner(resource.data) &&
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['name', 'writers', 'readers', 'data', 'updatedAt', 'updatedBy'])
+          ) || (
+            isFinanceWriter(resource.data) &&
+            areImmutableFieldsUnchanged(['ownerUid', 'ownerEmail', 'writers', 'readers', 'name']) &&
             request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['data', 'updatedAt', 'updatedBy'])
           )
         );
 
-      // 刪除：僅限擁有者
-      allow delete: if isFinanceOwner();
+      // Delete: owner only
+      allow delete: if isFinanceOwner(resource.data);
     }
 
-    // 其餘未明確授權之路徑一律拒絕
+    // ===============================================================
+    // Default Deny All Other Paths
+    // ===============================================================
     match /{document=**} {
       allow read, write: if false;
     }
