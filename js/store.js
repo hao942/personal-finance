@@ -1,7 +1,7 @@
 // 集中式狀態管理、localStorage 持久化、JSON 備份還原與權限寫入保護（第 1～4 步）
 import { DEFAULT_AUTHORIZED_EMAIL } from './firebase-config.js';
 import { createSampleData } from './sample-data.js';
-import { DEFAULT_FX_RATES, calculateInstallmentPlan, generateId, getTodayISO } from './utils.js';
+import { DEFAULT_FX_RATES, TOTAL_EXPENSE_BUDGET_KEY, calculateInstallmentPlan, generateId, getTodayISO } from './utils.js';
 
 const STORAGE_KEY = 'personal_finance_workspace_v1';
 
@@ -39,6 +39,26 @@ function normalizePermissions(rawPerms) {
   // 互斥整理：若同一 Email 同時存在於 writers 與 readers，以 writers 優先
   const readers = normalizeEmailList(rawPerms.readers).filter((e) => !writerSet.has(e));
   return { writers, readers };
+}
+
+function normalizeBudgets(rawBudgets) {
+  if (!rawBudgets || typeof rawBudgets !== 'object' || Array.isArray(rawBudgets)) {
+    return {};
+  }
+  const clean = {};
+  for (const [rawKey, val] of Object.entries(rawBudgets)) {
+    const num = Number(val);
+    if (!Number.isFinite(num) || num <= 0) continue;
+    // 自動相容舊版 __TOTAL__ 並避免 Firestore 禁止之雙底線開頭結尾欄位名稱
+    const safeKey =
+      rawKey === '__TOTAL__'
+        ? TOTAL_EXPENSE_BUDGET_KEY
+        : rawKey.replace(/^__+|__+$/g, '').trim();
+    if (safeKey) {
+      clean[safeKey] = Math.round(num * 100) / 100;
+    }
+  }
+  return clean;
 }
 
 function createEmptyState() {
@@ -95,10 +115,7 @@ function normalizeState(raw) {
 
   return {
     transactions: Array.isArray(raw.transactions) ? raw.transactions : [],
-    budgets:
-      raw.budgets && typeof raw.budgets === 'object' && !Array.isArray(raw.budgets)
-        ? raw.budgets
-        : {},
+    budgets: normalizeBudgets(raw.budgets),
     stocks: Array.isArray(raw.stocks) ? raw.stocks : [],
     fxHoldings: Array.isArray(raw.fxHoldings) ? raw.fxHoldings : [],
     fxRates: { ...DEFAULT_FX_RATES, ...savedRates },
@@ -179,7 +196,7 @@ class FinanceStore {
   getCloudDataSnapshot() {
     return {
       transactions: this.state.transactions,
-      budgets: this.state.budgets,
+      budgets: normalizeBudgets(this.state.budgets),
       stocks: this.state.stocks,
       fxHoldings: this.state.fxHoldings,
       fxRates: this.state.fxRates,
