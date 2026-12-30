@@ -29,6 +29,7 @@ rules_version = '2';
 //
 // Client Queries Supported (js/auth-sync.js):
 //   - where('ownerUid', '==', currentUser.uid)
+//   - where('ownerEmail', '==', email)
 //   - where('writers', 'array-contains', email)
 //   - where('readers', 'array-contains', email)
 //   - Single-document onSnapshot on finance_workspaces/{workspaceId}
@@ -129,7 +130,10 @@ service cloud.firestore {
     // ===============================================================
 
     function isFinanceOwner(data) {
-      return isSignedIn() && data.ownerUid == request.auth.uid;
+      return isSignedIn() && (
+        data.ownerUid == request.auth.uid ||
+        (hasAuthenticatedEmail() && data.ownerEmail == userEmail())
+      );
     }
 
     function isFinanceWriter(data) {
@@ -192,7 +196,7 @@ service cloud.firestore {
     }
 
     match /finance_workspaces/{workspaceId} {
-      // Read: owner, writer, or reader (aligned with ownerUid ==, writers array-contains, readers array-contains queries)
+      // Read: owner, writer, or reader (aligned with ownerUid ==, ownerEmail ==, writers array-contains, readers array-contains queries)
       allow read: if isFinanceOwner(resource.data) ||
         isFinanceWriter(resource.data) ||
         isFinanceReader(resource.data);
